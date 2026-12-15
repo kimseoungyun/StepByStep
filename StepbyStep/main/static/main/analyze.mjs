@@ -1,4 +1,4 @@
-import { measure, summarize } from './gait.mjs';
+import { measure, summarize, visible } from './gait.mjs';
 const $ = id => document.getElementById(id);
 const video = $('video'), canvas = $('overlay'), ctx = canvas.getContext('2d');
 const fields = [
@@ -82,7 +82,7 @@ $('camera').addEventListener('click', async () => {
   if (mode === 'camera' && stream) {
     const wasRunning = running;
     if (running) finish();
-    releaseSource(); buttons();
+    else { releaseSource(); buttons(); }
     status(wasRunning ? '카메라를 해제했습니다. 종료 시점까지의 분석 결과를 아래에서 확인하세요.' : '카메라를 해제했습니다. 다시 연결하거나 영상을 선택해 주세요.');
     return;
   }
@@ -93,9 +93,10 @@ $('camera').addEventListener('click', async () => {
     stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream; await video.play(); await mediaReady(); mode = 'camera';
     stream.getVideoTracks().forEach(track => track.addEventListener('ended', () => {
-      if (mode !== 'camera') return;
+      if (!stream?.getTracks().includes(track)) return;
       if (running) finish();
-      releaseSource(); buttons(); status('카메라 연결이 끊어졌습니다. 다시 연결해 주세요.', true);
+      else { releaseSource(); buttons(); }
+      status('카메라 연결이 끊어졌습니다. 다시 연결해 주세요.', true);
     }));
     $('placeholder').hidden = true; $('source').textContent = '카메라 미리보기 · 측정을 마치면 카메라가 꺼집니다.';
     status('전신이 화면에 들어오도록 준비한 뒤 분석 시작을 눌러 주세요.');
@@ -108,14 +109,20 @@ function draw(points) {
   if (!points) return;
   ctx.strokeStyle = '#b8e978'; ctx.fillStyle = '#b8e978'; ctx.lineWidth = Math.max(2, canvas.width / 350);
   for (const [a, b] of [[11,12],[11,23],[12,24],[23,24],[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]) {
-    if (points[a].visibility < .6 || points[b].visibility < .6) continue;
+    if (!visible(points[a]) || !visible(points[b])) continue;
     ctx.beginPath(); ctx.moveTo(points[a].x * canvas.width, points[a].y * canvas.height); ctx.lineTo(points[b].x * canvas.width, points[b].y * canvas.height); ctx.stroke();
   }
-  for (const p of points) if (p.visibility >= .6) { ctx.beginPath(); ctx.arc(p.x * canvas.width, p.y * canvas.height, canvas.width / 200, 0, Math.PI * 2); ctx.fill(); }
+  for (const p of points) if (visible(p)) { ctx.beginPath(); ctx.arc(p.x * canvas.width, p.y * canvas.height, canvas.width / 200, 0, Math.PI * 2); ctx.fill(); }
 }
 function renderReport() {
   report = { ...summarize(rows), created_at: new Date().toISOString(), source: mode };
   $('summary').textContent = `${report.duration_s}초 · 분석 ${report.sampled_frames}프레임 · 유효 ${report.valid_frames}프레임 · 인식률 ${report.coverage_pct}%`;
+  const {contact, crossing, reasons, window: span} = report.comparison;
+  const reason = {quality:'유효 프레임 부족', fragmented:'연속 구간 부족', no_progress:'수평 이동 부족',
+    turn:'진행 방향 변경', feet_hidden:'발뒤꿈치·발끝 가림', few_contacts:'착지 후보 부족', ambiguous:'좌우 순서 불확실'};
+  const comparison = span ? ' · ' + span.map(t=>t.toFixed(1)).join('–') + '초 구간 발목 교차 ' + crossing.length + '회' : '';
+  $('summary').textContent += comparison + ' · 실험적 착지 추정 ' +
+    (reasons.length ? '보류 (' + reason[reasons[0]] + ')' : contact.length + '회');
   for (const [key, title, unit, note] of fields) {
     const card = document.createElement('article'); card.className = 'metric';
     const h = document.createElement('h3'); h.textContent = title;
@@ -175,6 +182,6 @@ function download(text, type, extension) {
 $('json').addEventListener('click', () => { if (report) download(JSON.stringify({ ...report, samples: rows }, null, 2), 'application/json', 'json'); });
 $('csv').addEventListener('click', () => {
   if (!report) return;
-  const keys = ['t','valid','trunk','leftKnee','rightKnee','leftArm','rightArm','separation','signedSeparation'];
+  const keys = ['t','valid','trunk','leftKnee','rightKnee','leftArm','rightArm','separation','signedSeparation','hipX','scale','leftHeel','rightHeel','leftToe','rightToe'];
   download(keys.join(',') + '\n' + rows.map(r => keys.map(k => r[k] ?? '').join(',')).join('\n'), 'text/csv;charset=utf-8', 'csv');
 });

@@ -3,6 +3,10 @@
 공개 자세 추정 라이브러리로 측면 보행 영상을 분석하고 움직임을 수치로 보여주는 Django 프로젝트입니다.
 기존 Team. 뜨아아의 TensorFlow/PoseNet 실험 코드를 보존하면서, 현재 실행 경로는 브라우저 기반 MediaPipe로 개편했습니다.
 
+## 로컬 검증과 실험
+
+[현재 QA 기록](docs/ci-qa.md)과 [착지 평가 절차](docs/events.md)를 참고하세요. PR과 main push는 Node 구문·회귀 검사와 Django 검사를 실행하도록 구성했습니다. 가상 카메라와 라벨 편집 검사는 수동 실행 항목입니다. 로컬 재검증에는 설치된 도구만 사용하며 아래 설치 명령과 온라인 추론은 외부 반입 승인 후에만 실행하세요.
+
 ## 실행
 
 Windows에서 기존 `.venv`의 서명되지 않은 Python이 애플리케이션 제어 정책에 차단되는 경우,
@@ -76,7 +80,7 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 - `StepbyStep/main/static/main/analyze.mjs`: 파일/카메라 입력, 최대 15fps 샘플링, 리포트, 다운로드, 자원 해제.
 - `StepbyStep/main/templates/main/analyze.html`: 한국어 분석 화면.
 - `StepbyStep/posenet/`, 기존 템플릿: 역사적 실험 코드. 새 실행 경로에서는 사용하지 않습니다.
-- 이전 `_models/`, DB, 측정 JSON, Python 캐시는 추적 대상에서 제외했습니다. 기존 로컬 파일은 보존하며 새로 복제할 때는 내려받지 않습니다. 이전 공개 커밋의 이력은 보존합니다.
+- 이전 `_models/`, DB, 측정 JSON, Python 캐시는 추적 대상에서 제외했습니다. 기존 로컬 파일은 보존하며 이 브랜치의 최신 작업 트리에는 포함되지 않습니다. 이전 공개 커밋의 이력은 보존합니다.
 
 공유 `info.json`/`result.json`을 읽고 쓰던 흐름과 서버 장치의 카메라 스트리밍은 새 화면에서 제거했습니다.
 기존 `/detect/`는 새 분석 화면, `/url/`, `/qr/`, `/camera/`는 시작 화면으로 연결됩니다.
@@ -84,13 +88,22 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 
 ## 테스트
 
+분당 걸음과 착지 비교는 같은 연속 구간을 사용합니다. 수평 이동이 부족하면 두 판정을 보류합니다. 구형 합성 표본에 골반 좌표가 없을 때만 기존 교차 계산을 유지합니다.
+
 ```powershell
-node --test tests/gait.test.mjs
+node --test tests/gait.test.mjs tests/events.test.mjs
 .venv/Scripts/python.exe StepbyStep/manage.py test main
 .venv/Scripts/python.exe StepbyStep/manage.py check
 ```
 
-실제 Chromium + MediaPipe 연결 테스트(인터넷 필요, 서버를 먼저 실행):
+설치된 Playwright와 Chromium으로 외부 모델 없이 검사할 수 있습니다.
+
+~~~powershell
+python tests/browser_offline.py
+python tests/label_offline.py
+~~~
+
+실제 Chromium + MediaPipe CPU 연결 테스트(외부 자산 승인과 인터넷 필요, 서버를 먼저 실행):
 
 ```powershell
 uv pip install --python .venv/Scripts/python.exe -r requirements-dev.txt

@@ -1,0 +1,50 @@
+<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>좌우 착지 라벨 검토</title>
+<style>body{max-width:820px;margin:32px auto;font:16px system-ui;background:#f6f8f4;color:#213b31}video{width:100%;max-height:52vh;background:#15281e}button,input{padding:8px;margin:4px}button{cursor:pointer}li{font-variant-numeric:tabular-nums}</style>
+<h1>좌우 착지 라벨 검토</h1>
+<p>동의와 사용권을 확인한 로컬 영상만 선택하세요. 처음 발이 바닥에 닿는 시점에 멈추고 피촬영자 기준 좌우를 기록합니다. 저장 전 파일을 바꾸면 기록이 초기화됩니다.</p>
+<input type=file accept="video/*" id=file><label>원본 FPS<input type=number id=fps min=1 max=240 value=30></label>
+<video controls playsinline muted></video>
+<p id=time></p>
+<button id=prev>이전 프레임 근사</button><button id=next>다음 프레임 근사</button>
+<button id=left>왼발</button><button id=right>오른발</button><button id=save>라벨 JSON 저장</button>
+<ol></ol>
+<script>
+const v=document.querySelector('video'), list=document.querySelector('ol'), labels=[];
+const el=id=>document.getElementById(id);
+el('file').onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  URL.revokeObjectURL(v.src);
+  labels.length=0; render(); v.src=URL.createObjectURL(f);
+};
+v.ontimeupdate=()=>el('time').textContent=v.currentTime.toFixed(3)+'초';
+function seek(t){v.pause();v.currentTime=Math.max(0,Math.min(t,v.duration));}
+for(const [id,d] of [['prev',-1],['next',1]]) el(id).onclick=()=>{
+  if(v.readyState>=2 && el('fps').checkValidity() && el('fps').valueAsNumber>0)
+    seek(v.currentTime+d/el('fps').valueAsNumber);
+};
+function render(){
+  list.replaceChildren();
+  labels.sort((a,b)=>a.t-b.t);
+  labels.forEach(({side,t},i)=>{
+    const item=document.createElement('li'), jump=document.createElement('button'), del=document.createElement('button');
+    jump.textContent=(side==='left'?'왼발 ':'오른발 ')+t.toFixed(3)+'초';
+    jump.onclick=()=>seek(t);
+    del.textContent='삭제'; del.onclick=()=>{labels.splice(i,1);render()};
+    item.append(jump,del);list.append(item);
+  });
+}
+for(const side of ['left','right']) el(side).onclick=()=>{
+  if(v.readyState<2||v.seeking)return;
+  v.pause();const t=v.currentTime;
+  if(!labels.some(e=>e.t===t))labels.push({t,side});
+  render();
+};
+el('save').onclick=()=>{
+  if(!v.videoWidth)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(labels,null,2)],{type:'application/json'}));
+  a.download='contacts.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+</script></html>

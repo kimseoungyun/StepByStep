@@ -90,3 +90,25 @@ test('robust statistics limit isolated outlier impact', () => {
   assert.equal(result.metrics.trunk_deg,5); assert.ok(result.metrics.left_arm_rom_deg < 41);
   assert.equal(quantile([], .5),null); assert.equal(quantile([1,2,3,4],.5),2.5);
 });
+
+test('timestamps remain increasing after late frames and NaN', () => {
+  const rows = [0, 2, 1, 1.5, NaN, 3, 3].map(t => ({t, valid:false}));
+  const result = summarize(rows);
+  assert.equal(result.sampled_frames, 3);
+  assert.equal(result.duration_s, 3);
+  assert.equal(result.usable, false);
+});
+test('nonfinite sizes and invalid visibility cannot produce a valid pose', () => {
+  assert.equal(measure(pose(), Infinity, 480, 0).valid, false);
+  const points = pose();
+  points[11].visibility = Infinity;
+  assert.equal(measure(points, 640, 480, 0).valid, false);
+  points[11].visibility = 1.01;
+  assert.equal(measure(points, 640, 480, 0).valid, false);
+  points[11].visibility = .6;
+  points[29].visibility = NaN;
+  const row = measure(points,640,480,0);
+  assert.ok(row.valid);
+  assert.equal(row.leftHeel,null);
+  assert.equal(summarize([null,{t:-1},row]).sampled_frames,1);
+});

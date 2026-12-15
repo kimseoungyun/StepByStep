@@ -1,5 +1,6 @@
+import {compare, crossings} from './events.mjs';
 // Pixel coordinates prevent aspect-ratio distortion of 2D angles.
-export const VERSION = '2d-descriptive-1';
+export const VERSION = '2d-descriptive-2';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const round = n => Math.round(n * 10) / 10;
@@ -18,14 +19,18 @@ export function angle(a, b, c) {
   return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / length))) * 180 / Math.PI;
 }
 
+export function visible(p) {
+  return !!p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+    p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 &&
+    Number.isFinite(p.visibility) && p.visibility >= .6 && p.visibility <= 1;
+}
+
 export function measure(landmarks, width, height, t) {
   const row = { t, valid: false };
-  if (!Number.isFinite(t) || !(width > 0 && height > 0) || landmarks?.length !== 33) return row;
+  if (!Number.isFinite(t) || t < 0 || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || landmarks?.length !== 33) return row;
   const get = i => {
     const p = landmarks[i];
-    return p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
-      p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && p.visibility >= 0.6
-      ? { x: p.x * width, y: p.y * height } : null;
+    return visible(p) ? { x: p.x * width, y: p.y * height } : null;
   };
   const ls = get(11), rs = get(12), lh = get(23), rh = get(24);
   const la = get(27), ra = get(28);
@@ -34,6 +39,12 @@ export function measure(landmarks, width, height, t) {
   const torso = dist(shoulder, hip);
   if (torso < height * 0.05 || shoulder.y >= hip.y) return row;
   row.valid = true;
+  row.hipX = hip.x / width;
+  row.scale = torso / width;
+  for (const [key,index] of [['leftHeel',29],['rightHeel',30],['leftToe',31],['rightToe',32]]) {
+    const point = get(index);
+    row[key] = point ? (point.y - hip.y) / torso : null;
+  }
   row.trunk = Math.atan2(Math.abs(shoulder.x - hip.x), hip.y - shoulder.y) * 180 / Math.PI;
   row.separation = Math.abs(la.x - ra.x) / torso;
   row.signedSeparation = (la.x - ra.x) / torso;
@@ -52,7 +63,11 @@ export function measure(landmarks, width, height, t) {
 }
 
 export function summarize(rows) {
-  const clean = rows.filter((r, i) => Number.isFinite(r.t) && (i === 0 || r.t > rows[i - 1].t));
+  // Compare against the last accepted sample, including after invalid timestamps.
+  const clean = [];
+  for (const row of rows) {
+    if (Number.isFinite(row?.t) && row.t >= 0 && (!clean.length || row.t > clean.at(-1).t)) clean.push(row);
+  }
   const good = clean.filter(r => r.valid);
   const duration = clean.length > 1 ? clean.at(-1).t - clean[0].t : 0;
   const validSpan = good.length > 1 ? good.at(-1).t - good[0].t : 0;
@@ -64,27 +79,18 @@ export function summarize(rows) {
   const range = key => { const a = values(key); return enough(a) ? round(quantile(a, .95) - quantile(a, .05)) : null; };
   const leftArm = range('leftArm'), rightArm = range('rightArm');
   const separation = values('separation');
-  // Hysteresis rejects ankle jitter. Never bridge missing intervals for cadence.
-  // These are ankle alternations, not validated heel strikes.
-  const segments = [];
-  let events = [], sign = 0, previous = null;
-  const flush = () => { if (events.length) segments.push(events); events = []; sign = 0; };
-  for (const r of clean) {
-    if (!r.valid || !Number.isFinite(r.signedSeparation)) { flush(); previous = null; continue; }
-    if (previous !== null && r.t - previous > .3) flush();
-    previous = r.t;
-    const next = r.signedSeparation > .12 ? 1 : r.signedSeparation < -.12 ? -1 : 0;
-    if (next && sign && next !== sign) events.push(r.t);
-    if (next) sign = next;
-  }
-  flush();
-  const longest = segments.sort((a, b) => b.length - a.length)[0] || [];
+  const comparison = compare(clean, usable);
+  // Legacy samples lack hip coordinates. New reports use the same window for both metrics.
+  const events = good.some(r => Number.isFinite(r.hipX))
+    ? comparison.crossing
+    : crossings(clean).sort((a,b) => b.length-a.length)[0] ?? [];
+  const longest = events.map(e => e.t);
   const intervals = longest.slice(1).map((t, i) => t - longest[i]);
   const period = quantile(intervals, .5);
   const regular = period && intervals.every(v => v >= .25 && v <= 1.5 && Math.abs(v - period) / period < .35);
   const cadence = usable && longest.length >= 6 && regular ? round(60 / period) : null;
   return {
-    version: VERSION, duration_s: round(duration), sampled_frames: clean.length,
+    comparison, version: VERSION, duration_s: round(duration), sampled_frames: clean.length,
     valid_frames: good.length, coverage_pct: round(coverage * 100), usable,
     metrics: {
       trunk_deg: median('trunk'), left_knee_rom_deg: range('leftKnee'), right_knee_rom_deg: range('rightKnee'),
