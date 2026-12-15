@@ -1,0 +1,51 @@
+name: StepByStep checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      browser:
+        description: Install Playwright and Chromium for the model-free camera smoke test
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check StepbyStep/main/static/main/analyze.mjs
+      - run: node --check StepbyStep/main/static/main/pose-worker.mjs
+      - run: node --test tests/gait.test.mjs tests/events.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python StepbyStep/manage.py check
+      - run: python StepbyStep/manage.py test main
+
+  camera:
+    if: github.event_name == 'workflow_dispatch' && inputs.browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt playwright==1.64.1
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - run: python tests/browser_offline.py
+      - run: python tests/label_offline.py
