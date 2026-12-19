@@ -26,7 +26,7 @@ function fixture(dir=1,fps=20) {
     consent:true,rights:true,reviewers:['a','b'],consensus:true,label_source:'generated',samples,labels};
 }
 test('mirrored walking and sampling rates preserve contact side and timing',()=>{
-  for(const d of [-1,1]) for(const fps of [15,20,30]) {
+  for(const d of [-1,1]) for(const fps of [15,20,30,50,60,120]) {
     const result=evaluate([fixture(d,fps)]).splits.test;
     assert.equal(result.contact.f1,1);
     assert.equal(result.contact.countMAE,0);

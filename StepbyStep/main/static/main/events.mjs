@@ -41,7 +41,9 @@ function contacts(group, dir) {
     for (let i=1; i<smooth.length-1; i++) {
       const r = smooth[i], next = smooth[i+1];
       const lead = dir * r.signedSeparation * (side === 'left' ? 1 : -1);
-      if (lead < .12 || r.t-last < .35 || Math.abs(next[heel]-r[heel]) > .025) continue;
+      // Above 30 fps the same downward motion covers fewer pixels per frame.
+      const tolerance = .025 * Math.min(1, 30 * (next.t - r.t));
+      if (lead < .12 || r.t-last < .35 || Math.abs(next[heel]-r[heel]) > tolerance + 1e-9) continue;
       let descending = false;
       for (let j=i-1; j>=0 && r.t-smooth[j].t<=.32; j--) {
         const p = smooth[j];
